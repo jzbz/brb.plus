@@ -8,9 +8,9 @@
    withdraws the .js class and every .reveal stays visible. Re-arm the class
    as well: on a slow connection the 2s withdrawal timer can fire before this
    file arrives, and without the class the mode toggle, reset and replay
-   controls stay display:none even though their handlers work. This script is
-   parser-blocking, so it always runs before DOMContentLoaded — the re-hidden
-   .reveal elements are picked up by Reveal in the same pass as normal. */
+   controls stay display:none even though their handlers work. Deferred
+   execution still runs before DOMContentLoaded, so the re-hidden .reveal
+   elements are picked up by Reveal in the same pass as normal. */
 document.documentElement.dataset.enhanced = '1';
 document.documentElement.classList.add('js');
 
@@ -76,12 +76,17 @@ class DiscSurface {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.off = document.createElement('canvas');
+    this.offCtx = this.off.getContext('2d');
+    if (!this.ctx || !this.offCtx) return;
+
     this.angle = 0;
     this.running = false;
+    this.w = 0;
+    this.h = 0;
 
     this.resize();
     this.bind();
-    this.start();
+    if (!document.hidden) this.start();
   }
 
   bind() {
@@ -97,22 +102,21 @@ class DiscSurface {
   }
 
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = window.innerWidth;
     const h = window.innerHeight;
+    if (w === this.w && h === this.h) return;
 
     this.w = w;
     this.h = h;
-    this.dpr = dpr;
+    /* Cap backing resolution at 1x for this subtle 15%-opacity backdrop. */
+    this.dpr = 1;
 
     for (const c of [this.canvas, this.off]) {
-      c.width = Math.round(w * dpr);
-      c.height = Math.round(h * dpr);
+      c.width = w;
+      c.height = h;
     }
-    this.canvas.style.width = w + 'px';
-    this.canvas.style.height = h + 'px';
 
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
 
     /* Sit the spindle off to the side on wide screens so the tracks read as a
        disc rather than as a target centred on the copy. */
@@ -123,8 +127,8 @@ class DiscSurface {
   }
 
   buildTracks() {
-    const c = this.off.getContext('2d');
-    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const c = this.offCtx;
+    c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, this.w, this.h);
     c.strokeStyle = 'rgba(255,255,255,0.15)';
     c.lineWidth = 1;
@@ -135,11 +139,12 @@ class DiscSurface {
     );
     const step = this.w < 760 ? 12 : 9;
 
+    c.beginPath();
     for (let r = 44; r < maxR; r += step) {
-      c.beginPath();
+      c.moveTo(this.cx + r, this.cy);
       c.arc(this.cx, this.cy, r, 0, Math.PI * 2);
-      c.stroke();
     }
+    c.stroke();
 
     /* the hub */
     c.strokeStyle = 'rgba(255,255,255,0.3)';
@@ -274,11 +279,13 @@ class DiscSet {
        divergence is at 'lost', and that is enough. */
     if (this.mode === 'split' && next === 'lost') {
       /* One compressed, encrypted stream: a gap takes everything after it. */
-      this.state = this.discs.map((_, j) => (j > i ? 'lost' : this.state[j]));
-      this.state[i] = 'lost';
+      for (let j = i; j < this.state.length; j++) this.state[j] = 'lost';
     } else if (this.mode === 'split' && next === 'ok') {
-      /* Putting a piece back puts the tail it took with it back too. */
-      this.state = this.discs.map((_, j) => (j >= i ? 'ok' : this.state[j]));
+      /* Restoring from the earliest lost piece preserves the contiguous tail
+         invariant so no downstream piece reads as intact behind a gap. */
+      const firstLost = this.state.indexOf('lost');
+      const from = firstLost !== -1 && firstLost < i ? firstLost : i;
+      for (let j = from; j < this.state.length; j++) this.state[j] = 'ok';
     } else {
       this.state[i] = next;
     }
@@ -309,25 +316,30 @@ class DiscSet {
     const independent = split ? 0 : this.discs.length - lost.length;
     const tone = lost.length ? 'badish' : scratched.length ? 'warnish' : '';
     const b = (v) => '<b class="' + tone + '">' + v + '</b>';
+    const setHtml = (el, html) => {
+      if (el.innerHTML !== html) el.innerHTML = html;
+    };
 
-    this.out.set.innerHTML = b(independent) + ' of ' + this.discs.length +
-      ' discs restore on their own';
-    this.out.files.innerHTML = b(groupDigits(filesLeft)) + ' of ' +
-      groupDigits(this.totalFiles) + ' still restore';
-    this.out.data.innerHTML = b(gibLeft.toFixed(2) + ' GiB') + ' of ' +
-      this.totalGib.toFixed(2) + ' GiB still restore';
+    setHtml(this.out.set, b(independent) + ' of ' + this.discs.length +
+      ' discs restore on their own');
+    setHtml(this.out.files, b(groupDigits(filesLeft)) + ' of ' +
+      groupDigits(this.totalFiles) + ' still restore');
+    setHtml(this.out.data, b(gibLeft.toFixed(2) + ' GiB') + ' of ' +
+      this.totalGib.toFixed(2) + ' GiB still restore');
 
     /* The two read to the same length on purpose: a hint that rewraps as you
        switch mode shifts everything under it. */
-    this.out.hint.textContent = split
+    const hint = split
       ? 'Click a piece to scratch it, again to lose it. Then switch the format ' +
         'back and lose the same one.'
       : 'Click a disc to scratch it, again to lose it. Then switch the format ' +
         'underneath and lose the same one.';
+    if (this.out.hint.textContent !== hint) this.out.hint.textContent = hint;
 
-    this.out.note.innerHTML = split
+    const noteHtml = split
       ? this.splitNote(lost, scratched)
       : this.note(lost, scratched);
+    setHtml(this.out.note, noteHtml);
   }
 
   /* ── brb: one image per disc ── */
@@ -354,14 +366,18 @@ class DiscSet {
     const gone = lost.reduce((a, d) => a + d.files, 0);
     const many = lost.length > 1;
     const left = this.discs.length - lost.length;
+    const rest = left === 1
+      ? 'the other disc is untouched.'
+      : left > 1
+        ? 'the other ' + spell(left) + ' discs are untouched.'
+        : 'there is nothing left for them to take with them.';
 
     return '<b class="badish">' + capitalise(nameDiscs(lost, 'disc')) + '</b> ' +
       (many ? 'are' : 'is') +
       ' gone — par2 could not repair ' + (many ? 'them' : 'it') + ', and brb refuses ' +
       'to decrypt what it cannot prove is whole. That costs ' +
       '<b class="badish">' + groupDigits(gone) + ' files</b> and nothing else; ' +
-      (left ? 'the other ' + spell(left) + ' discs are untouched.'
-            : 'there is nothing left for it to take with it.');
+      rest;
   }
 
   /* ── the alternative: one stream cut into pieces ── */
@@ -387,16 +403,19 @@ class DiscSet {
     const cost = '<b class="badish">' + groupDigits(gone) + ' files</b>';
 
     /* The last piece is the one case where a split stream is no worse. */
-    if (lost.length === 1) {
+    if (first === last) {
       return 'Piece <b class="badish">' + pad2(first) + '</b> is gone — ' + cost +
         '. It is the last piece, so nothing was waiting on it: the one position ' +
         'where a stream costs no more than brb, and you do not choose which disc ' +
         'you lose.';
     }
 
-    return 'Piece <b class="badish">' + pad2(first) + '</b> is gone, and pieces ' +
-      pad2(this.discs[first.n]) + ' through ' + pad2(last) + ' go with it — ' + cost +
-      '. A compressor cannot resume mid-dictionary and a single age stream cannot ' +
+    const tail = lost.length === 2
+      ? 'and piece ' + pad2(last) + ' goes with it'
+      : 'and pieces ' + pad2(this.discs[first.n]) + ' through ' + pad2(last) + ' go with it';
+
+    return 'Piece <b class="badish">' + pad2(first) + '</b> is gone, ' + tail + ' — ' +
+      cost + '. A compressor cannot resume mid-dictionary and a single age stream cannot ' +
       'resume mid-ciphertext.';
   }
 }
@@ -411,20 +430,21 @@ class Terminal {
     this.barBytes = this.bar ? Number(this.bar.dataset.bytes) : 0;
     this.timers = [];
 
+    if (REDUCED || !('IntersectionObserver' in window)) return;
+
     const replay = document.getElementById('term-replay');
     if (replay) replay.addEventListener('click', () => this.play());
 
-    if (REDUCED) return;
-
-    const io = new IntersectionObserver((entries) => {
+    this.io = new IntersectionObserver((entries) => {
       for (const e of entries) {
         if (e.isIntersecting) {
-          io.disconnect();
+          this.io.disconnect();
+          this.io = null;
           this.play();
         }
       }
     }, { threshold: 0.25 });
-    io.observe(root);
+    this.io.observe(root);
   }
 
   clear() {
@@ -439,6 +459,10 @@ class Terminal {
 
   play() {
     if (REDUCED) return;
+    if (this.io) {
+      this.io.disconnect();
+      this.io = null;
+    }
     this.clear();
 
     this.root.classList.add('playing');
@@ -492,6 +516,8 @@ class Terminal {
 class CopyButtons {
   constructor() {
     this.timers = new WeakMap();
+    this.status = document.getElementById('copy-status');
+    this.statusTimer = null;
     document.querySelectorAll('[data-copy]').forEach((block) => {
       const btn = block.querySelector('.copy');
       const code = block.querySelector('code');
@@ -503,6 +529,17 @@ class CopyButtons {
     });
   }
 
+  announce(msg) {
+    if (!this.status) return;
+    this.status.textContent = msg;
+    clearTimeout(this.statusTimer);
+    if (msg) {
+      this.statusTimer = setTimeout(() => {
+        this.status.textContent = '';
+      }, 2600);
+    }
+  }
+
   async copy(btn, code) {
     const text = code.textContent;
     let ok = true;
@@ -511,10 +548,10 @@ class CopyButtons {
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(text);
       } else {
-        ok = this.execCopy(text);
+        ok = this.execCopy(text, btn);
       }
     } catch (_) {
-      ok = this.execCopy(text);
+      ok = this.execCopy(text, btn);
     }
 
     /* When the clipboard is refused outright — an insecure origin, a denied
@@ -523,6 +560,7 @@ class CopyButtons {
 
     btn.textContent = ok ? 'copied' : 'press ctrl-c';
     btn.dataset.done = '1';
+    this.announce(ok ? 'Command copied' : 'Copy failed; command selected, press Ctrl+C');
     /* per button, not per instance: clicking a second command must not strand
        the first one showing "copied" */
     clearTimeout(this.timers.get(btn));
@@ -532,7 +570,7 @@ class CopyButtons {
     }, ok ? 1400 : 2600));
   }
 
-  execCopy(text) {
+  execCopy(text, btn) {
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.setAttribute('readonly', '');
@@ -546,6 +584,7 @@ class CopyButtons {
       ok = false;
     }
     ta.remove();
+    if (btn) btn.focus({ preventScroll: true });
     return ok;
   }
 
@@ -590,16 +629,20 @@ class NavSpy {
 
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) {
+        if (!e.isIntersecting) continue;
         const a = this.links.get(e.target);
-        if (!a) continue;
-        if (e.isIntersecting) {
-          this.links.forEach((x) => x.classList.remove('active'));
+        this.links.forEach((x) => {
+          x.classList.remove('active');
+          x.removeAttribute('aria-current');
+        });
+        if (a) {
           a.classList.add('active');
+          a.setAttribute('aria-current', 'location');
         }
       }
     }, { rootMargin: '-45% 0px -50% 0px' });
 
-    this.links.forEach((_, sec) => io.observe(sec));
+    document.querySelectorAll('main > section').forEach((sec) => io.observe(sec));
   }
 }
 
@@ -609,12 +652,19 @@ document.addEventListener('DOMContentLoaded', () => {
   new CopyButtons();
   new NavSpy();
 
-  const canvas = document.getElementById('rot');
-  if (canvas && !REDUCED) new DiscSurface(canvas);
-
   const discset = document.getElementById('discset');
   if (discset) new DiscSet(discset);
 
   const term = document.getElementById('term');
   if (term) new Terminal(term);
+
+  const heroTitle = document.querySelector('.hero-title');
+  if (heroTitle && !REDUCED && 'IntersectionObserver' in window) {
+    new IntersectionObserver((entries) => {
+      heroTitle.classList.toggle('is-offscreen', !entries[0].isIntersecting);
+    }, { threshold: 0 }).observe(heroTitle);
+  }
+
+  const canvas = document.getElementById('rot');
+  if (canvas && !REDUCED) new DiscSurface(canvas);
 });

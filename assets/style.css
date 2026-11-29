@@ -23,9 +23,7 @@
 /* ───────────────────────────  tokens  ────────────────────────── */
 :root {
   /* palette — the jz.bz Monokai line */
-  --bg: #292A2D;
   --bg-deep: #1A1B1E;
-  --bg-alt: #1E2024;
   --fg: #A9A9B3;
   --fg-bright: #D6D6DE;
   --hi: #A9E8FF;
@@ -36,7 +34,7 @@
   --ansi-blue: #7DA6FF;
   --ansi-green: #A6E22E;
   --ansi-yellow: #E6DB74;
-  --ansi-red: #F92672;
+  --ansi-red: #FF3B81;
   /* SGR 2 is "faint", but a lot of real body copy is set in it here. At 0.55
      it composites to ~3.1:1 on this background; 0.78 clears 4.5:1 and is still
      plainly a step below --fg. */
@@ -100,7 +98,7 @@ body {
   color: var(--fg);
   background: var(--bg-deep);
   min-height: 100dvh;
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -149,6 +147,18 @@ body::after {
   background: rgb(0 0 0 / 0.2);
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .skip {
   position: absolute;
   left: -9999px;
@@ -167,6 +177,7 @@ body::after {
 
 :where(a):focus-visible,
 :where(button):focus-visible,
+:where(summary):focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -335,6 +346,10 @@ body::after {
   filter: drop-shadow(0 0 42px rgb(76 201 240 / 0.22));
 }
 
+.hero-title.is-offscreen {
+  animation-play-state: paused;
+}
+
 .hero-title::selection,
 .hero-title *::selection {
   -webkit-text-fill-color: #000;
@@ -359,13 +374,13 @@ body::after {
   margin-bottom: var(--s6);
 }
 
-.hero-body a {
+main p a:not(.btn) {
   color: var(--accent);
   text-decoration: none;
   border-bottom: 1px dotted var(--line-strong);
 }
 
-.hero-body a:hover {
+main p a:not(.btn):hover {
   border-bottom-color: var(--accent);
   text-shadow: 0 0 14px rgb(76 201 240 / 0.5);
 }
@@ -399,11 +414,6 @@ body::after {
   font-size: var(--fs-xs);
   color: var(--ansi-dim);
   letter-spacing: 0.05em;
-}
-
-.nowrap,
-.nowrap-md {
-  white-space: nowrap;
 }
 
 /* ────────────────────────────  buttons  ──────────────────────── */
@@ -602,7 +612,7 @@ body::after {
 /* 85 columns * 0.6em advance + 32px of padding, expressed against the panel */
 @supports (container-type: inline-size) {
   .term-body {
-    font-size: clamp(0.62rem, 1.78cqw, 0.78rem);
+    font-size: clamp(0.58rem, 1.78cqw, 0.78rem);
   }
 }
 
@@ -787,6 +797,7 @@ html:not(.js) .disc {
 }
 
 .mode-opt {
+  position: relative;
   cursor: pointer;
   /* both labels are nowrap; without this the flex row's min-content width is
      the sum of them and the control runs off the side of a phone */
@@ -796,6 +807,10 @@ html:not(.js) .disc {
 
 .mode-opt input {
   position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   opacity: 0;
   pointer-events: none;
 }
@@ -847,6 +862,12 @@ html:not(.js) .disc {
     rgb(169 169 179 / 0.10), rgb(169 169 179 / 0.20), rgb(169 169 179 / 0.10));
   border: 1px dashed rgb(169 169 179 / 0.35);
   pointer-events: none;
+}
+
+@media (width < 1020px) {
+  .discs.stream::before {
+    display: none;
+  }
 }
 
 /* Flat steel with no sheen: the point is that this is not ten objects, it is
@@ -1116,8 +1137,8 @@ html:not(.js) .disc {
   background: var(--line-strong);
 }
 
-.pipe-stage:first-child::before { top: 50%; }
-.pipe-end::before { bottom: 50%; }
+.pipe-stage:first-child::before { top: calc(var(--s5) + 15px); }
+.pipe-end::before { bottom: auto; height: calc(var(--s5) + 15px); }
 
 .pipe-head {
   position: relative;
@@ -1206,9 +1227,8 @@ html:not(.js) .disc {
   to { opacity: 1; transform: none; }
 }
 
-/* Spacing lives on the children, never on .pipe-inner: padding on a grid item
-   is not clipped by overflow:hidden, so it would floor the collapsed row at
-   the padding's height instead of zero. */
+/* Spacing lives on the children, never on .pipe-inner: padding inside the
+   body wrapper would floor the collapsed height instead of zero. */
 .pipe-inner {
   max-width: calc(78ch + 62px);
 }
@@ -1425,6 +1445,14 @@ p + .split {
 
 .split p {
   font-size: var(--fs-sm);
+}
+
+.split .cmd {
+  margin-block: var(--s4);
+}
+
+.split .cmd + .cmd {
+  margin-top: var(--s3);
 }
 
 .tbl-wrap {
@@ -1700,8 +1728,10 @@ p + .split {
     padding-left: 55px;
   }
 
-  .term-body {
-    font-size: 0.58rem;
+  @supports not (container-type: inline-size) {
+    .term-body {
+      font-size: 0.58rem;
+    }
   }
 
   .footer-inner {
@@ -1731,6 +1761,10 @@ p + .split {
 
   .term.playing .l {
     opacity: 1;
+  }
+
+  .term-replay {
+    display: none;
   }
 
   #rot {
