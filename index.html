@@ -806,6 +806,27 @@
 
                 <div class="split">
                     <div class="reveal">
+                        <h3>Homebrew</h3>
+                        <p>
+                            On Linux with <a href="https://brew.sh/" rel="noopener noreferrer"
+                                target="_blank">Homebrew</a>, one command installs the static Go binary
+                            (<code>brb</code>), the bash reader (<code>brb.sh</code>), and the core runtime tools
+                            (<code>age</code>, <code>par2</code>, <code>squashfs</code>, <code>xorriso</code>):
+                        </p>
+                        <div class="cmd" data-copy>
+                            <code>brew install jzbz/tap/brb</code>
+                            <button class="copy" type="button" aria-label="Copy command">copy</button>
+                        </div>
+                        <p class="fine">
+                            The formula in
+                            <a href="https://github.com/jzbz/homebrew-tap" rel="noopener noreferrer"
+                                target="_blank">jzbz/homebrew-tap</a> pins the published binaries against the signed
+                            <code>SHA256SUMS</code> below, though Homebrew itself does not check the PGP signature.
+                            Optional host tools (<code>ddrescue</code> / <code>gddrescue</code>,
+                            <code>udisks2</code>, <code>eject</code>) still come from your distribution's package
+                            manager.
+                        </p>
+
                         <h3>Download</h3>
                         <p>
                             The Go build is the one to install — it is the only one that can write a set. The binaries
